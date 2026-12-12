@@ -12,9 +12,9 @@ pub const BYPASS_SSL: bool = false; // idk why u will use this its js for debugg
 
 // Partyhub shit
 pub static LOGIN_URL: LazyLock<String> = LazyLock::new(|| {
-    obfstr!("http://192.168.1.91:5000/login").to_string()
+    obfstr!("http://192.168.1.91:3551/login").to_string()
 });
 
 pub static REGISTER_URL: LazyLock<String> = LazyLock::new(|| {
-    obfstr!("http://192.168.1.91:5000/register").to_string()
+    obfstr!("http://192.168.1.91:3551/register").to_string()
 });

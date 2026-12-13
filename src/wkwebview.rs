@@ -14,6 +14,49 @@ static OG_IMPS: LazyLock<Mutex<HashMap<usize, Imp>>> =
 
 static mut OG_SET_NAV: Option<extern "C" fn(*mut Object, Sel, *mut Object)> = None;
 
+/// Dismiss the view controller presenting the WKWebView after an OAuth callback.
+unsafe fn dismiss_webview_presentation(webview: *mut Object) {
+    if webview.is_null() {
+        return;
+    }
+
+    let view_controller_cls = match Class::get("UIViewController") {
+        Some(cls) => cls,
+        None => return,
+    };
+
+    // Walk the responder chain to find the controller that owns this web view.
+    let mut responder: *mut Object = webview;
+    let mut owner: *mut Object = std::ptr::null_mut();
+
+    while !responder.is_null() {
+        let is_view_controller: bool =
+            msg_send![responder, isKindOfClass: view_controller_cls];
+        if is_view_controller {
+            owner = responder;
+            break;
+        }
+        responder = msg_send![responder, nextResponder];
+    }
+
+    // A web view can be embedded in a child controller (for example, a
+    // navigation controller), so walk up until we find the presented one.
+    let mut controller = owner;
+    while !controller.is_null() {
+        let presenting: *mut Object =
+            msg_send![controller, presentingViewController];
+        if !presenting.is_null() {
+            let _: () = msg_send![
+                controller,
+                dismissViewControllerAnimated: true
+                completion: std::ptr::null_mut::<Object>()
+            ];
+            return;
+        }
+        controller = msg_send![controller, parentViewController];
+    }
+}
+
 #[unsafe(link_section = "__TEXT,__text")]
 unsafe extern "C" fn decide_policy_hook(
     this: *mut Object,
@@ -117,7 +160,8 @@ unsafe extern "C" fn decide_policy_hook(
             }
 
             // Better Reload successful-login callback.
-            // Do NOT open it externally or reload the login page.
+            // Stop the callback from loading inside the WKWebView, then
+            // dismiss the controller presenting the login web view.
             if scheme_str == "betterreload"
                 && host_str.as_deref() == Some("login")
             {
@@ -129,8 +173,9 @@ unsafe extern "C" fn decide_policy_hook(
                     unsafe { block.call((0,)) };
                 }
 
-                // The app-level URL handler must process the callback
-                // and dismiss the login presentation.
+                unsafe {
+                    dismiss_webview_presentation(webview);
+                }
                 return;
             }
 

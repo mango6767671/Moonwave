@@ -14,46 +14,74 @@ static OG_IMPS: LazyLock<Mutex<HashMap<usize, Imp>>> =
 
 static mut OG_SET_NAV: Option<extern "C" fn(*mut Object, Sel, *mut Object)> = None;
 
-/// Dismiss the view controller presenting the WKWebView after an OAuth callback.
+/// Dismiss the modal presentation containing the callback WKWebView.
 unsafe fn dismiss_webview_presentation(webview: *mut Object) {
     if webview.is_null() {
         return;
     }
 
+    // The window is a more reliable route to the presenting controller than
+    // relying only on WKWebView's responder chain.
+    let window: *mut Object = msg_send![webview, window];
+    if window.is_null() {
+        return;
+    }
+
+    let root: *mut Object = msg_send![window, rootViewController];
+    if root.is_null() {
+        return;
+    }
+
+    // Find the top-most presented controller. Login web views are commonly
+    // presented inside a navigation/controller wrapper.
+    let mut top = root;
+    loop {
+        let presented: *mut Object = msg_send![top, presentedViewController];
+        if presented.is_null() {
+            break;
+        }
+        top = presented;
+    }
+
+    // Dismissing from the root controller closes its presented modal stack.
+    let has_presentation: bool = {
+        let presented: *mut Object = msg_send![root, presentedViewController];
+        !presented.is_null()
+    };
+
+    if has_presentation {
+        let _: () = msg_send![
+            root,
+            dismissViewControllerAnimated: true
+            completion: std::ptr::null_mut::<Object>()
+        ];
+        return;
+    }
+
+    // Fallback: if the app attached the web view to a child controller
+    // without a root-level modal, find its owning controller via responders.
     let view_controller_cls = match Class::get("UIViewController") {
         Some(cls) => cls,
         None => return,
     };
 
-    // Walk the responder chain to find the controller that owns this web view.
     let mut responder: *mut Object = webview;
-    let mut owner: *mut Object = std::ptr::null_mut();
-
     while !responder.is_null() {
-        let is_view_controller: bool =
+        let is_controller: bool =
             msg_send![responder, isKindOfClass: view_controller_cls];
-        if is_view_controller {
-            owner = responder;
-            break;
+        if is_controller {
+            let presenting: *mut Object =
+                msg_send![responder, presentingViewController];
+            if !presenting.is_null() {
+                let _: () = msg_send![
+                    responder,
+                    dismissViewControllerAnimated: true
+                    completion: std::ptr::null_mut::<Object>()
+                ];
+                return;
+            }
         }
         responder = msg_send![responder, nextResponder];
-    }
-
-    // A web view can be embedded in a child controller (for example, a
-    // navigation controller), so walk up until we find the presented one.
-    let mut controller = owner;
-    while !controller.is_null() {
-        let presenting: *mut Object =
-            msg_send![controller, presentingViewController];
-        if !presenting.is_null() {
-            let _: () = msg_send![
-                controller,
-                dismissViewControllerAnimated: true
-                completion: std::ptr::null_mut::<Object>()
-            ];
-            return;
-        }
-        controller = msg_send![controller, parentViewController];
     }
 }
 

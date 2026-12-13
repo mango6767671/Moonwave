@@ -134,7 +134,7 @@ unsafe extern "C" fn decide_policy_hook(this: *mut Object, _cmd: Sel, webview: *
     if let Some(target) = redirect_to {
         if !decision_handler.is_null() {
             let block: &Block<(i64,), ()> = unsafe { &*(decision_handler as *mut Block<(i64,), ()>) };
-            unsafe { block.call((1,)) };
+            unsafe { block.call((0,)) };
         }
 
         let target: String = target.to_owned();
